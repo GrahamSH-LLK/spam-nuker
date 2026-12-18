@@ -18,6 +18,13 @@ import {
   handleEmojiReviewButton,
   handleEmojiSubmitCommand,
 } from "./handlers/emojiSubmission.js";
+import {
+  guessCommand,
+  handleGuessCommand,
+  handleGuessJoinButton,
+  handleGuessMessage,
+  handleGuessSetupModal,
+} from "./handlers/guessGame.js";
 import { reminderCommand, cancelReminderCommand, handleReminderCommand, handleCancelReminderCommand, handleChatReminderCommand, handleChatCancelReminderCommand, deliverDueReminders } from "./handlers/reminderCommand.js";
 
 // ── Configuration ─────────────────────────────────────────────────────────────
@@ -46,7 +53,7 @@ client.once("ready", async () => {
   console.log(`[spam-nuker] Logged in as ${client.user?.tag}`);
 
   try {
-    await client.application?.commands.set([configCommand.toJSON(), reminderCommand.toJSON(), cancelReminderCommand.toJSON(), emojiSubmitCommand.toJSON()]);
+    await client.application?.commands.set([configCommand.toJSON(), reminderCommand.toJSON(), cancelReminderCommand.toJSON(), emojiSubmitCommand.toJSON(), guessCommand.toJSON()]);
     console.log("[spam-nuker] Registered slash commands");
   } catch (err: any) {
     console.error(
@@ -71,10 +78,17 @@ client.on("messageCreate", async (message) => {
   if (!message.guild) return;
   if (message.system) return;
 
+  const config = await getGuildConfig(message.guild.id);
+
+  try {
+    if (await handleGuessMessage(message, config)) return;
+  } catch (err: any) {
+    console.error("[spam-nuker] Guess game check failed:", err?.message ?? err);
+  }
+
   if (await handleChatReminderCommand(message)) return;
   if (await handleChatCancelReminderCommand(message)) return;
 
-  const config = await getGuildConfig(message.guild.id);
   const opts = {
     timeoutMs: config.timeoutDuration * 1000,
     logChannelId: config.logChannelId,
@@ -126,13 +140,20 @@ client.on("interactionCreate", async (interaction) => {
       if (await handleConfigCommand(interaction)) return;
       if (await handleReminderCommand(interaction)) return;
       if (await handleEmojiSubmitCommand(interaction)) return;
+      if (await handleGuessCommand(interaction)) return;
       await handleCancelReminderCommand(interaction);
       return;
     }
 
     if (interaction.isButton()) {
       if (await handleEmojiReviewButton(interaction)) return;
+      if (await handleGuessJoinButton(interaction)) return;
       await handleStoreImageHashesButton(interaction);
+      return;
+    }
+
+    if (interaction.isModalSubmit()) {
+      await handleGuessSetupModal(interaction);
     }
   } catch (err: any) {
     console.error(

@@ -10,10 +10,21 @@ export interface GuildConfig {
   messageWindow: number;
   logChannelId: string | null;
   emojiChannelId: string | null;
+  guessChannelId: string | null;
+  guessRoleId: string | null;
+  guessDoneRoleId: string | null;
 }
 
-export type ChannelConfigKey = "logChannelId" | "emojiChannelId";
-export type NumericConfigKey = Exclude<keyof GuildConfig, ChannelConfigKey>;
+/** Settings holding a channel or role ID. */
+export const ID_CONFIG_KEYS = [
+  "logChannelId",
+  "emojiChannelId",
+  "guessChannelId",
+  "guessRoleId",
+  "guessDoneRoleId",
+] as const;
+export type IdConfigKey = (typeof ID_CONFIG_KEYS)[number];
+export type NumericConfigKey = Exclude<keyof GuildConfig, IdConfigKey>;
 
 export interface NumericSetting {
   key: NumericConfigKey;
@@ -96,6 +107,9 @@ export function getDefaultConfig(): GuildConfig {
     messageWindow: envInt("CROSS_CHANNEL_WINDOW", 60),
     logChannelId: null,
     emojiChannelId: null,
+    guessChannelId: null,
+    guessRoleId: null,
+    guessDoneRoleId: null,
   };
 }
 
@@ -105,7 +119,7 @@ function guildConfigKey(guildId: string) {
 
 /**
  * Merges stored per-guild overrides (raw Redis hash values) over the defaults.
- * An empty-string channel ID means that feature was explicitly disabled.
+ * An empty-string channel or role ID means that feature was explicitly disabled.
  */
 export function mergeGuildConfig(
   defaults: GuildConfig,
@@ -120,7 +134,7 @@ export function mergeGuildConfig(
     if (!Number.isNaN(parsed)) config[setting.key] = parsed;
   }
 
-  for (const key of ["logChannelId", "emojiChannelId"] as const) {
+  for (const key of ID_CONFIG_KEYS) {
     if (key in stored) config[key] = stored[key] || null;
   }
 

@@ -5,6 +5,7 @@ import sharp from "sharp";
 
 import { getRedisClient } from "../redis.js";
 import { recordSpamAlert } from "./banAlerts.js";
+import { hasPermission } from "../permissions.js";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -429,9 +430,7 @@ export async function handleStoreImageHashesButton(
     return true;
   }
 
-  if (
-    !interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers)
-  ) {
+  if (!hasPermission(interaction, PermissionFlagsBits.ModerateMembers)) {
     await interaction.reply({
       content: "You need the Moderate Members permission to store image hashes.",
       ephemeral: true,

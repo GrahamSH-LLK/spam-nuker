@@ -15,6 +15,7 @@ import {
   NUMERIC_SETTINGS,
 } from "../config.js";
 import type { GuildConfig } from "../config.js";
+import { hasPermission } from "../permissions.js";
 
 export const CONFIG_COMMAND_NAME = "spam-config";
 
@@ -26,7 +27,6 @@ const settingChoices = NUMERIC_SETTINGS.map((setting) => ({
 export const configCommand = new SlashCommandBuilder()
   .setName(CONFIG_COMMAND_NAME)
   .setDescription("Configure spam detection for this server")
-  .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
   .setContexts(InteractionContextType.Guild)
   .addSubcommand((sub) =>
     sub.setName("view").setDescription("Show the current configuration"),
@@ -74,6 +74,37 @@ export const configCommand = new SlashCommandBuilder()
   )
   .addSubcommand((sub) =>
     sub
+      .setName("guess-channel")
+      .setDescription("Set the guess game channel (omit to disable)")
+      .addChannelOption((opt) =>
+        opt
+          .setName("channel")
+          .setDescription("Channel members join to make their one guess")
+          .addChannelTypes(ChannelType.GuildText),
+      ),
+  )
+  .addSubcommand((sub) =>
+    sub
+      .setName("guess-role")
+      .setDescription("Set the role the join button gives (omit to unset)")
+      .addRoleOption((opt) =>
+        opt
+          .setName("role")
+          .setDescription("Role that can view and type in the guess channel"),
+      ),
+  )
+  .addSubcommand((sub) =>
+    sub
+      .setName("guess-done-role")
+      .setDescription("Set the role given after a member's guess (omit to unset)")
+      .addRoleOption((opt) =>
+        opt
+          .setName("role")
+          .setDescription("Role that can view but not type in the guess channel"),
+      ),
+  )
+  .addSubcommand((sub) =>
+    sub
       .setName("reset")
       .setDescription("Reset settings to the bot defaults")
       .addStringOption((opt) =>
@@ -84,6 +115,9 @@ export const configCommand = new SlashCommandBuilder()
             ...settingChoices,
             { name: "log-channel", value: "log-channel" },
             { name: "emoji-channel", value: "emoji-channel" },
+            { name: "guess-channel", value: "guess-channel" },
+            { name: "guess-role", value: "guess-role" },
+            { name: "guess-done-role", value: "guess-done-role" },
           ),
       ),
   );
@@ -91,6 +125,9 @@ export const configCommand = new SlashCommandBuilder()
 function settingKeyFromChoice(choice: string): keyof GuildConfig | null {
   if (choice === "log-channel") return "logChannelId";
   if (choice === "emoji-channel") return "emojiChannelId";
+  if (choice === "guess-channel") return "guessChannelId";
+  if (choice === "guess-role") return "guessRoleId";
+  if (choice === "guess-done-role") return "guessDoneRoleId";
   return NUMERIC_SETTINGS.find((s) => s.choice === choice)?.key ?? null;
 }
 
@@ -118,6 +155,21 @@ async function replyWithConfig(
     : "disabled";
   lines.push(`• \`emoji-channel\`: ${emojiValue}${emojiSuffix} — Channel for emoji submissions`);
 
+  const guessSuffix = "guessChannelId" in stored ? "" : " (default)";
+  const guessValue = config.guessChannelId
+    ? `<#${config.guessChannelId}>`
+    : "disabled";
+  lines.push(`• \`guess-channel\`: ${guessValue}${guessSuffix} — Channel for the guess game`);
+
+  for (const [choice, key, description] of [
+    ["guess-role", "guessRoleId", "Role the join button gives"],
+    ["guess-done-role", "guessDoneRoleId", "Role given after a member's guess"],
+  ] as const) {
+    const suffix = key in stored ? "" : " (default)";
+    const value = config[key] ? `<@&${config[key]}>` : "not set";
+    lines.push(`• \`${choice}\`: ${value}${suffix} — ${description}`);
+  }
+
   await interaction.reply({
     content: `**Spam detection settings**\n${lines.join("\n")}`,
     ephemeral: true,
@@ -142,7 +194,7 @@ export async function handleConfigCommand(
     return true;
   }
 
-  if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+  if (!hasPermission(interaction, PermissionFlagsBits.ManageGuild)) {
     await interaction.reply({
       content: "You need the Manage Server permission to configure the bot.",
       ephemeral: true,
@@ -217,6 +269,37 @@ export async function handleConfigCommand(
         ? `Emoji submissions will be posted in <#${channel.id}>.`
         : "Emoji submissions are now disabled for this server.",
       ephemeral: true,
+    });
+    return true;
+  }
+
+  if (subcommand === "guess-channel") {
+    const channel = interaction.options.getChannel("channel");
+    // Empty string marks the game as explicitly disabled for this guild.
+    await setGuildConfigValue(guildId, "guessChannelId", channel?.id ?? "");
+    await interaction.reply({
+      content: channel
+        ? `The guess game will run in <#${channel.id}>. Run \`/guess-game setup\` to set its permissions.`
+        : "The guess game is now disabled for this server.",
+      ephemeral: true,
+    });
+    return true;
+  }
+
+  if (subcommand === "guess-role" || subcommand === "guess-done-role") {
+    const role = interaction.options.getRole("role");
+    const key = subcommand === "guess-role" ? "guessRoleId" : "guessDoneRoleId";
+    await setGuildConfigValue(guildId, key, role?.id ?? "");
+    const what =
+      subcommand === "guess-role"
+        ? "The join button"
+        : "Members who have guessed";
+    await interaction.reply({
+      content: role
+        ? `${what} will get <@&${role.id}>.`
+        : `Unset \`${subcommand}\`.`,
+      ephemeral: true,
+      allowedMentions: { parse: [] },
     });
     return true;
   }

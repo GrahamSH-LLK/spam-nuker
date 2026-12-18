@@ -19,6 +19,7 @@ import type {
 
 import { getGuildConfig } from "../config.js";
 import { getRedisClient } from "../redis.js";
+import { hasPermission } from "../permissions.js";
 
 export const EMOJI_SUBMIT_COMMAND_NAME = "submit-emoji";
 
@@ -307,7 +308,7 @@ export async function handleEmojiReviewButton(interaction: ButtonInteraction) {
   const guildId = interaction.guildId;
   if (!guildId) return true;
 
-  if (!interaction.memberPermissions?.has(PermissionFlagsBits.ModerateMembers)) {
+  if (!hasPermission(interaction, PermissionFlagsBits.ModerateMembers)) {
     await interaction.reply({
       content: "You need the Moderate Members permission to review emoji submissions.",
       ephemeral: true,
